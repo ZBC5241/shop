@@ -10,7 +10,7 @@
   "isToday": true,
   "lagDays": 0,
   "todayLabel": "11-13",
-  "fetchTime": "23:00",
+  "fetchTime": "23:15",
   "employees": [
    "邵乐乐",
    "杨丽华",
@@ -20,7 +20,7 @@
   "sourceFile": "yonyou_raw.tsv",
   "sourceRows": 387,
   "dayRows": 25,
-  "generatedAt": "2026-11-13 23:00:09"
+  "generatedAt": "2026-11-13 23:15:14"
  },
  "store": {
   "performance": {
