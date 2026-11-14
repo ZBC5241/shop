@@ -10,7 +10,7 @@
   "isToday": true,
   "lagDays": 0,
   "todayLabel": "11-14",
-  "fetchTime": "23:00",
+  "fetchTime": "23:15",
   "employees": [
    "邵乐乐",
    "杨丽华",
@@ -20,7 +20,7 @@
   "sourceFile": "yonyou_raw.tsv",
   "sourceRows": 434,
   "dayRows": 47,
-  "generatedAt": "2026-11-14 23:00:09"
+  "generatedAt": "2026-11-14 23:15:13"
  },
  "store": {
   "performance": {
@@ -8007,21 +8007,6 @@
       "cost": 6020.0
      },
      {
-      "date": "2026-11-12",
-      "code": "LS002501862611120004",
-      "product": "华为 Mate90 Pro CMS-AL20  12GB+512GB  曜石黑",
-      "sku": "01.001.086.001.005",
-      "qty": 1.0,
-      "amount": 7623.0,
-      "member": "qm",
-      "phone": "139****5262",
-      "origPrice": 7999.0,
-      "discPrice": 376.0,
-      "profit": 743.0,
-      "gpr": 0.0975,
-      "cost": 6880.0
-     },
-     {
       "date": "2026-11-07",
       "code": "LS002501862611070002",
       "product": "华为 Mate90 Pro CMS-AL20  12GB+512GB  曜石黑",
@@ -8034,6 +8019,21 @@
       "discPrice": 299.0,
       "profit": 820.0,
       "gpr": 0.1065,
+      "cost": 6880.0
+     },
+     {
+      "date": "2026-11-12",
+      "code": "LS002501862611120004",
+      "product": "华为 Mate90 Pro CMS-AL20  12GB+512GB  曜石黑",
+      "sku": "01.001.086.001.005",
+      "qty": 1.0,
+      "amount": 7623.0,
+      "member": "qm",
+      "phone": "139****5262",
+      "origPrice": 7999.0,
+      "discPrice": 376.0,
+      "profit": 743.0,
+      "gpr": 0.0975,
       "cost": 6880.0
      },
      {
