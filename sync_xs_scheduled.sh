@@ -13,8 +13,10 @@
 #       不拉数（直接用 storyos fetch_round 每15分钟刷新的明细缓存）、
 #       不重算、不推送 —— 与 storyos/shop 链路零冲突，单次约 6 秒。
 #
-# 档位（com.lijiacun.dashboard.xssync，同旧 dailypush）：
-#   14:07 / 18:07 / 20:07 / 22:27 / 22:47 / 23:01
+# 档位（com.lijiacun.dashboard.xssync，2026-10-03 晨哥定每15分钟）：
+#   10:01-23:46 每15分钟（:01/:16/:31/:46，共56档）
+#   时序闭环：fetch_round :06/:21/:36/:51 拉数 → 明细约 :13/:28/:43/:58 落盘
+#   → xssync :01/:16/:31/:46 喂底表 —— 每轮写的都是刚产出的新明细
 # ============================================================
 set -u
 SHOP="/Users/mac/.local/share/TeleAgent/TeleAgent的工作空间/shop"
@@ -50,6 +52,18 @@ trap 'rm -rf "$LOCK_DIR" 2>/dev/null' EXIT
   AGE=$(( $(date +%s) - $(stat -f%m "$PROFIT") ))
   echo "  明细缓存: $(basename "$PROFIT") | 更新于 ${AGE}s 前"
   cd "$SHOP"
+  # 2026-10-13 17hao：写前底表完整性校验 + 损坏自动恢复（防写坏底表导致看板报错）
+  # 动态取最新底表（10月脚本写死路径已于12月失效，全天56档白跑告警）
+  TASK_XLSX=$(ls -t /Users/mac/Desktop/李家村销售/李家村*任务进度.xlsx 2>/dev/null | grep -v '~\$' | head -1)
+  if [ -z "$TASK_XLSX" ]; then
+    echo "❌ 找不到底表文件，跳过本次写入"
+    exit 1
+  fi
+  echo "  底表: $(basename "$TASK_XLSX")"
+  if ! "$PY" ensure_xlsx_ok.py "$TASK_XLSX"; then
+    echo "❌ 底表损坏且无法自动恢复，跳过本次写入"
+    exit 1
+  fi
   "$PY" write_xs_xml.py "$PROFIT"
   RC=$?
   echo "  write_xs_xml RC=$RC"

@@ -18,11 +18,13 @@
       r6 增值     K=SUMIFS(XS!N,分类含增值/运营商业) + 太力*0.14 + 乐机收U
                                                              C=月度任务!F  M=20
       r7 智慧办公  K=SUMIFS(分类="05电脑")+SUMIFS(分类="06平板电脑")
-                                                             C=月度任务!H+I M=5
-      r8 音频穿戴  K=SUMIFS(分类="08穿戴")+SUMIFS(分类="07音频")  C=月度任务!J+K M=5
-      r9 HD      K=SUMIFS(SKU编码="12*")                       C=月度任务!L  M=5
-      r10 合约    K=SUMIFS(sku分类="合约入网")                   C=月度任务!G  M=5
-      r11 课程    K=SUMIFS(名称含"大师课" 且 毛利>0)              C=月度任务!M  M=5
+                                                             C=月度任务!H+I M=读底表(现为8)
+      r8 音频穿戴  K=SUMIFS(分类="08穿戴")+SUMIFS(分类="07音频")  C=月度任务!J+K M=读底表(现为8)
+      r9 HD      K=SUMIFS(SKU编码="12*")                       C=月度任务!L  M=读底表(现为4)
+      r10 合约    K=SUMIFS(sku分类="合约入网")                   C=月度任务!G  M=读底表(现为5)
+      r11 课程    —— 底表 M11/L11 为空，不考核 → 脚本不计分（旧版写死 M=5 白送分，已修）
+  ⚠️ 2026-12-01：权重 M 一律读各人底表个人表真实值，不再写死；IF(C=0,X) 默认值也按各人
+     公式解析（邵/杨 HD=4、合约=5；李泽 HD=5、合约=4），不再统一给 5。
   行 12~17 为人工项（投诉/执行力/学习/晨读/全科生加减分），直接取个人表 L 列常量。
   L18 = SUM(L4:L17) → 即绩效得分。
 
@@ -33,14 +35,86 @@
     res = compute_perf("/path/李家村9月任务进度.xlsx")   # -> {姓名: 分数 or None}
 """
 import openpyxl
+import re
 
-# 权重（个人表 M4:M11）
-W = [35, 15, 20, 5, 5, 5, 5, 5]
+# ⚠️ 权重不再写死（2026-12-01 修）：旧版 W=[35,15,20,5,5,5,5,5] 是老口径，
+#    与底表真实权重（智慧办公8/音频穿戴8/HD4，课程项根本不计分）不符，导致看板虚高。
+#    现在逐人直接读个人表 M4:M11 的真实权重；M 为空的项（如课程行11）跳过、不白送分。
 # 月度任务表：C..M 列 → 列号
 TC = {"收入": 3, "毛利": 4, "手机": 5, "增值": 6, "合约": 7,
       "智慧办公a": 8, "智慧办公b": 9, "音频穿戴a": 10, "音频穿戴b": 11,
       "HD": 12, "课程": 13}
 MANAGER_SHEET = "店长"
+
+# 个人表行 4~11 对应考核项顺序（与 K/C 列表下标一一对应）
+#   4 毛利 / 5 手机 / 6 增值 / 7 智慧办公 / 8 音频穿戴 / 9 HD / 10 合约 / 11 课程
+ITEM_ROWS = list(range(4, 12))
+
+
+def _if_default(formula):
+    """从 L 列公式解析 IF(C=0,X,...) 的默认值 X；无 IF 返回 None（C=0 时计 0）。"""
+    if not isinstance(formula, str):
+        return None
+    m = re.search(r"IF\(\s*C\d+\s*=\s*0\s*,\s*([\d.]+)", formula)
+    return float(m.group(1)) if m else None
+
+
+def _cell_ref_value(wbv, wbf, formula, _depth=0):
+    """解析个人表 K/C 单元格公式的数值，忠实复刻底表 L18。
+
+    支持 =李家村销售!C4 / =月度任务!D4 / =月度任务!H4+月度任务!I4 等。
+    🔴 2026-12-02 修：定时任务写底表会把公式缓存清成 None（如 B15=月度任务!G5
+    缓存空 → 曾当 0 算，杨/李各少 5 分）。现在缓存为空时，用公式视图 wbf 顺着
+    引用链递归解析到底层静态值；遇到 XS 的 SUMIFS（完成量，底表缓存空）才返回
+    None 让上层走 XS 明细聚合兜底。这样缓存有无都算出同一个底表真值，不再跳分。"""
+    if _depth > 8:                       # 防循环引用
+        return None
+    if formula is None:
+        return None
+    if isinstance(formula, (int, float)) and not isinstance(formula, bool):
+        return float(formula)
+    # openpyxl ArrayFormula 对象 → 取其 text
+    if hasattr(formula, "text"):
+        formula = formula.text
+    if not isinstance(formula, str):
+        return None
+    s = formula.strip()
+    if not s.startswith("="):
+        return _num(s)
+    expr = s[1:].strip()
+    # XS 完成量 SUMIFS：底表缓存空时无法静态求值，交回上层用 XS 明细聚合兜底
+    if "SUMIFS" in expr.upper() or "SUMIF(" in expr.upper():
+        return None
+    total = 0.0
+    got = False
+    for part in expr.split("+"):
+        part = part.strip().strip("'")
+        if not part:
+            continue
+        if "!" in part:
+            sheet, addr = part.rsplit("!", 1)
+            sheet = sheet.strip("'")
+            if sheet not in wbv.sheetnames:
+                return None
+            # ① 先读数值视图缓存
+            v = _num(wbv[sheet][addr].value)
+            # ② 缓存为空 → 用公式视图递归解析该格的公式
+            if v is None and sheet in wbf.sheetnames:
+                sub = wbf[sheet][addr].value
+                if hasattr(sub, "text"):
+                    sub = sub.text
+                if isinstance(sub, str) and sub.startswith("="):
+                    v = _cell_ref_value(wbv, wbf, sub, _depth + 1)
+            if v is None:
+                return None
+            total += v
+            got = True
+        else:
+            v = _num(part)
+            if v is not None:
+                total += v
+                got = True
+    return total if got else None
 
 
 def _num(v):
@@ -66,7 +140,8 @@ def _task_sheet(wb):
 
 def compute_perf(xlsx):
     """返回 {姓名: 绩效分}；算不出的给 None。绝不修改 xlsx。"""
-    wb = openpyxl.load_workbook(xlsx, data_only=True)
+    wb = openpyxl.load_workbook(xlsx, data_only=True)      # 数值视图
+    wbf = openpyxl.load_workbook(xlsx, data_only=False)    # 公式视图（读 M 权重 / L 公式）
 
     # ---------- 1. 人员 & 任务量 ----------
     tk = _task_sheet(wb)
@@ -124,23 +199,39 @@ def compute_perf(xlsx):
         for n, r in people:
             leji[n] = _num(ljs.cell(r + 10, 21).value) or 0.0      # U 列（乐机收金额）
 
-    # ---------- 4. 逐人计分 ----------
+    # ---------- 4. 逐人计分（权重/公式按底表个人表真实值读）----------
+    # K/C 列表下标 → 个人表行：0→4 毛利, 1→5 手机, 2→6 增值, 3→7 智慧办公,
+    #                          4→8 音频穿戴, 5→9 HD, 6→10 合约, 7→11 课程
     out = {}
     for n, r in people:
         a = agg[n]
-        K = [a["maoli"], a["phone"],
-             a["zz"] + taili[n] * 0.14 + leji[n],
-             a["pc"] + a["pad"], a["wear"] + a["audio"],
-             a["hd"], a["hetong"], a["kecheng"]]
-        C = [task(r, "毛利"), task(r, "手机"), task(r, "增值"),
-             (task(r, "智慧办公a") or 0) + (task(r, "智慧办公b") or 0),
-             (task(r, "音频穿戴a") or 0) + (task(r, "音频穿戴b") or 0),
-             task(r, "HD"), task(r, "合约"), task(r, "课程")]
+        # 兜底：从 XS 明细自己汇总（当底表 K/C 缓存为空时用）
+        K_fallback = [a["maoli"], a["phone"],
+                      a["zz"] + taili[n] * 0.14 + leji[n],
+                      a["pc"] + a["pad"], a["wear"] + a["audio"],
+                      a["hd"], a["hetong"], a["kecheng"]]
+        C_fallback = [task(r, "毛利"), task(r, "手机"), task(r, "增值"),
+                      (task(r, "智慧办公a") or 0) + (task(r, "智慧办公b") or 0),
+                      (task(r, "音频穿戴a") or 0) + (task(r, "音频穿戴b") or 0),
+                      task(r, "HD"), task(r, "合约"), task(r, "课程")]
+        wsf = wbf[n] if n in wbf.sheetnames else None
         total = 0.0
-        for i in range(8):
-            c, m, k = C[i], W[i], K[i]
-            if not c:                       # 任务为 0 / 空
-                total += 5.0 if i >= 5 else 0.0   # r9~r11 公式带 IF(C=0,5,..)
+        for i, rr in enumerate(ITEM_ROWS):
+            if wsf is None:
+                break
+            m = _num(wsf.cell(rr, 13).value)          # M 列真实权重
+            if m is None:                             # 权重空（如课程行11）→ 不计分
+                continue
+            # K/C 优先读个人表公式实际引用的单元格值（缓存空则递归解析公式，忠实复刻底表 L18）
+            k = _cell_ref_value(wb, wbf, wsf.cell(rr, 11).value)
+            c = _cell_ref_value(wb, wbf, wsf.cell(rr, 3).value)
+            if k is None:
+                k = K_fallback[i]
+            if c is None:
+                c = C_fallback[i]
+            if not c:                                 # 任务为 0 → 用该项 IF(C=0,X) 默认值
+                dflt = _if_default(wsf.cell(rr, 12).value)
+                total += dflt if dflt is not None else 0.0
             else:
                 total += min(k / c * m, m)
         # 手工行 L12:L17（投诉/执行力/学习/晨读/全科生…）
