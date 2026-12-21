@@ -37,7 +37,7 @@ log "[1/2] 抓销售毛利明细（纯HTTP）→ 导入 XS/RXS 明细 ..."
 LASTDAY=$(awk -F'\t' 'NR>1 && $3 ~ /^[0-9]{4}-/ {print $3}' "$TSV" | sort | tail -1)
 EXPECT=$(date -v-1d +%Y-%m-%d 2>/dev/null || date -d "yesterday" +%Y-%m-%d)
 if [ -n "$LASTDAY" ] && [ "$LASTDAY" \< "$EXPECT" ]; then
-  echo "✗ 用友报表数据不完整（TSV 最新 $LASTDAY，应至 $EXPECT），已中止管线，线上数据不受影响"; exit 1;
+  echo "✗ 用友报表数据不完整（TSV 最新 ${LASTDAY}，应至 ${EXPECT}），已中止管线，线上数据不受影响"; exit 1;
 fi
 "$PY" write_xlsx.py "$TSV" "$XLSX"
 
