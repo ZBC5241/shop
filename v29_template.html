@@ -213,6 +213,8 @@ svg{display:block}
 .lag-tip span{font-size:10.5px;color:var(--tx3);line-height:1.65}
 .lag-tip.warn{border-left-color:var(--amber);background:var(--amberDim)}
 .lag-tip.warn b{color:#b45309}
+.lag-tip.err{border-left-color:var(--red);background:var(--redDim)}
+.lag-tip.err b{color:var(--red)}
 
 /* ============ 深度成交分析 ============ */
 /* 成交流水卡片 */
@@ -568,6 +570,8 @@ svg{display:block}
   color:#15803d;font-weight:700;
 }
 .badge-live::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}/* 【18号 2026-10-21】去掉 blink 2s infinite 呼吸：60帧连拍证实这是全页最后一个无故闪烁源（顶栏每2秒眨一次），静态点保留实时语义，位置大小颜色不变 */
+.badge-live.err{color:var(--red)}
+.badge-live.err::before{background:var(--red);box-shadow:0 0 8px var(--red)}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
 .toast{
   position:fixed;left:50%;top:calc(50% - 20px);transform:translate(-50%,-50%);
@@ -3354,6 +3358,12 @@ function dayHTML(done, gap){
 function postingBanner(){
   const m = DATA.meta || {};
   const t = m.fetchTime ? ('，' + esc(m.fetchTime) + ' 更新') : '';
+  if(m.dayIncomplete){
+    return '<div class="lag-tip err">'
+      + '<b>⚠️ 当日上账未齐，今日增值暂不展示</b>'
+      + '<span>' + esc(m.dayIncompleteMsg || '当晚账还没上全') + '。已隐藏残缺的当日增值数字，补账后刷新即可显示。</span>'
+      + '</div>';
+  }
   if(m.isToday === false && m.lagDays >= 1){
     return '<div class="lag-tip warn">'
       + '<b>今天（' + esc(m.todayLabel || '') + '）还没有上账记录</b>'
@@ -3402,6 +3412,13 @@ function dayChartsHTML(dd, meta){
 
   let h = '<div class="sec"><div class="sec-h"><span class="bar"></span><b>今日图表</b><span class="tail">当日增值 · 构成 · 排行</span></div>'
         + '<div class="chart-grid">';
+  if(meta && meta.dayIncomplete){
+    h += '<div class="cg-card" style="grid-column:1/-1;border-left:3px solid var(--red)">'
+       + '<div class="cg-h" style="color:var(--red)">当日增值数据未上齐，已隐藏</div>'
+       + '<div class="empty" style="color:var(--red)">' + esc(meta.dayIncompleteMsg || '当晚账还没上全') + '，补账后刷新再看。</div>'
+       + '</div></div></div>';
+    return h;
+  }
   if(!hasData){
     h += '<div class="cg-card" style="grid-column:1/-1"><div class="empty">今日暂无增值上账数据</div></div>';
     h += '</div></div>';
@@ -5019,6 +5036,11 @@ function render(keepScroll){
   $('#storeName').textContent = m.storeName || '门店看板';
   $('#dataDate').textContent  = (m.date || '')
     + (m.fetchTime ? ' · ' + m.fetchTime + ' 更新' : (m.dayTitle ? ' · ' + m.dayTitle : ''));
+  const liveTag = document.getElementById('liveTag');
+  if(liveTag && VIEW !== 'admin'){
+    liveTag.textContent = m.dayIncomplete ? '上账未齐' : '数据已更新';
+    liveTag.classList.toggle('err', !!m.dayIncomplete);
+  }
   const tp = m.timeProgress;
   const ring = document.getElementById('tpRing');
   if(ring) ring.innerHTML = tpRingHTML(tp, 66);
@@ -5201,7 +5223,8 @@ function loadRemote(silent){
         IA_LAST_REMOTE_AT = Date.now();
         const newSig = iaDataSignature(j);
         if(oldSig && newSig && oldSig!==newSig) iaRecordSystemEvent(iaDescribeDataChange(oldData,j));
-        $('#liveTag').textContent = '数据已更新';
+        $('#liveTag').textContent = (j.meta && j.meta.dayIncomplete) ? '上账未齐' : '数据已更新';
+        $('#liveTag').classList.toggle('err', !!(j.meta && j.meta.dayIncomplete));
         /* 【18号 2026-10-21】数据签名没变就绝不重渲染：
            否则每15分钟自动刷新都会整页 innerHTML 重建 + animateHeroRings 把进度环
            transition(1s) 重画一遍 = 「整体进度一览圆圈闪红光」；每次点左上角进 AI 界面

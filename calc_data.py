@@ -1143,6 +1143,35 @@ def build_day_details(rxs):
     return out
 
 
+def check_day_incomplete(xs, meta):
+    """当日上账完整性闸门（2026-12-26 晨哥定）：
+    晚间用友逐笔上账，自动管线可能抓到只有 2~3 笔增值、毛利畸低的半成品档口。
+    这种残缺数字绝不能当正式「当日增值毛利」展示给店长看，必须显式标出「上账未齐」并隐藏。
+    判定：当日增值条数 <=3 且毛利 < 近 7 个有记录日中位数的 40%（仅判当日，历史日不判）。
+    """
+    if not meta.get("isToday"):
+        return False, ""
+    by_day = {}
+    for r in xs:
+        if day_cat(r) != "增值":
+            continue
+        s = by_day.setdefault(day_of(r), [0, 0.0])
+        s[0] += 1
+        s[1] += num(r[C["N"]])
+    today = meta.get("date")
+    if today not in by_day:
+        return False, ""
+    cnt, pf = by_day[today]
+    past = sorted(k for k in by_day if k < today)[-7:]
+    hist = sorted(by_day[k][1] for k in past if by_day[k][0] > 0)
+    if len(hist) < 3:
+        return False, ""
+    med = hist[len(hist) // 2]
+    if cnt <= 3 and pf < med * 0.4:
+        return True, f"当日仅 {cnt} 笔增值、毛利 {pf:.0f}，明显低于近7日中位 {med:.0f}"
+    return False, ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("detail", help="明细文件路径（.tsv 或 .xlsx）")
@@ -1234,6 +1263,10 @@ def main():
         "details": build_details(xs),
         "dayDetails": build_day_details(rxs),
     }
+
+    bad, bad_msg = check_day_incomplete(xs, data["meta"])
+    data["meta"]["dayIncomplete"] = bad
+    data["meta"]["dayIncompleteMsg"] = bad_msg
 
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
