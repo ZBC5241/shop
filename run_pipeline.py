@@ -154,13 +154,20 @@ def main():
                     problems.append(f"渠道流水最新日期 {dates[-1]} 不在当月 {month}（疑似旧月数据残留）")
             else:
                 problems.append("sa_cache 无任何流水记录")
-            # 一致性校验：data.json 渠道达成必须等于缓存按当月白名单重算值
-            # （能抓佳「merge回退到底表旧sheet口径」——本事故的决定性信号）
+            # 一致性校验：data.json 渠道达成必须等于缓存按当月白名单+渠道考核名单重算值
+            # 【18号 2026-12-27】口径对齐 merge_qudao.build_qudao_from_cache：
+            #   渠道只统计底表背渠道任务的人（邵/杨/李），店长张博晨的渠道单不计渠道达成。
+            #   旧自检按全量白名单求和，把店长 5759 算进来，导致每轮 A4 误报 RC=3 卡死自动推送。
             qd_channels = {"三大地图", "小红书", "大众点评", "异业", "社区", "企业上门购"}
+            qd_names = {str(p.get("name") or "").strip()
+                        for p in (q.get("people") or [])
+                        if p.get("task") and str(p.get("name") or "").strip()}
             expect = 0.0
             for r in recs:
                 d10 = str(r.get("dDate") or "")[:10]
-                if d10.startswith(month) and str(r.get("retailVouchHeaderDefineCharacter__HWHKQD_name") or "").strip() in qd_channels:
+                ch = str(r.get("retailVouchHeaderDefineCharacter__HWHKQD_name") or "").strip()
+                emp = str(r.get("iEmployeeid_name") or "").strip()
+                if d10.startswith(month) and ch in qd_channels and (qd_names and emp in qd_names):
                     try:
                         expect += float(r.get("fNetMoney") or 0)
                     except (TypeError, ValueError):
