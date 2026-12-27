@@ -357,37 +357,41 @@ def build_qudao_from_cache():
     dates = sorted(str(r.get("dDate") or "")[:10] for r in recs if r.get("dDate"))
     month = dates[-1][:7]  # 以最新流水日期所在月为当月
 
-    # 人员名单 + 行号从底表动态读取（与 calc_data.py / build_data.py 同源）
-    # 渠道任务额从底表「渠道挂账」sheet B 列按姓名读取（2026-09-10 晨哥更新为 41400/人），
-    # 缺名/无值回退 32000，保证人员变动后仍可运行
+    # 人员名单 + 任务额直接从底表「渠道挂账」sheet A/B 列读取，
+    # 与底表合计公式 C9=SUM(C4:C8) 逐行一致（2026-12-27 晨哥拍板回归底表公式口径）：
+    #   张博晨在 A8、B8 空（不背渠道任务），但 C8 的 SUMIFS 仍计入门店渠道总达成，
+    #   必须保留在 people 中（task=0、done=其名下白名单渠道净额），不能按"有任务"过滤掉。
     import openpyxl as _opx
     _wbf = _opx.load_workbook(XLSX, data_only=False)
-    _tk = _wbf[[s for s in _wbf.sheetnames if s.endswith("月任务") or s.endswith("度任务")][0]]
-    tasks = {}
     _qd = _wbf["渠道挂账"] if "渠道挂账" in _wbf.sheetnames else None
-    r = 4
-    while True:
-        nm = _tk.cell(r, 2).value
-        if not (nm and str(nm).strip()):
-            break
-        nm = str(nm).strip()
-        if nm == "合计":
-            break
-        # 渠道挂账无此人行 = 不背渠道任务（底表渠道合计也不含此人），默认 0
-        t = 0.0
-        if _qd is not None:
-            for qr in range(4, _qd.max_row + 1):
-                qnm = str(_qd.cell(qr, 1).value or "").strip()
-                if qnm == nm:
-                    _v = _qd.cell(qr, 2).value
-                    if _v is not None and not (isinstance(_v, str) and _v.startswith("=")):
-                        try:
-                            t = float(_v)
-                        except (TypeError, ValueError):
-                            pass
-                    break
-        tasks[nm] = t
-        r += 1
+    tasks = {}
+    if _qd is not None:
+        for qr in range(4, _qd.max_row + 1):
+            qnm = str(_qd.cell(qr, 1).value or "").strip()
+            if not qnm or qnm == "合计":
+                continue
+            t = 0.0
+            _v = _qd.cell(qr, 2).value
+            if _v is not None and not (isinstance(_v, str) and _v.startswith("=")):
+                try:
+                    t = float(_v)
+                except (TypeError, ValueError):
+                    pass
+            tasks[qnm] = t
+    if not tasks:
+        # 兜底：底表无「渠道挂账」时退回「月任务」名单 + 张博晨
+        _tk = _wbf[[s for s in _wbf.sheetnames if s.endswith("月任务") or s.endswith("度任务")][0]]
+        r = 4
+        while True:
+            nm = _tk.cell(r, 2).value
+            if not (nm and str(nm).strip()):
+                break
+            nm = str(nm).strip()
+            if nm == "合计":
+                break
+            tasks[nm] = 0.0
+            r += 1
+        tasks["张博晨"] = 0.0
     _wbf.close()
 
     agg = {}

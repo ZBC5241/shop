@@ -154,14 +154,26 @@ def main():
                     problems.append(f"渠道流水最新日期 {dates[-1]} 不在当月 {month}（疑似旧月数据残留）")
             else:
                 problems.append("sa_cache 无任何流水记录")
-            # 一致性校验：data.json 渠道达成必须等于缓存按当月白名单+渠道考核名单重算值
-            # 【18号 2026-12-27】口径对齐 merge_qudao.build_qudao_from_cache：
-            #   渠道只统计底表背渠道任务的人（邵/杨/李），店长张博晨的渠道单不计渠道达成。
-            #   旧自检按全量白名单求和，把店长 5759 算进来，导致每轮 A4 误报 RC=3 卡死自动推送。
+            # 一致性校验：data.json 渠道达成必须等于底表「渠道挂账」公式口径重算值
+            # 【18号 2026-12-27 晨哥拍板】回归底表公式 C9=SUM(C4:C8)：
+            #   名单取「渠道挂账」A 列（含不背渠道任务的店长张博晨），
+            #   其名下白名单渠道净额必计入门店渠道总达成，不得按"有任务"过滤掉。
             qd_channels = {"三大地图", "小红书", "大众点评", "异业", "社区", "企业上门购"}
-            qd_names = {str(p.get("name") or "").strip()
-                        for p in (q.get("people") or [])
-                        if p.get("task") and str(p.get("name") or "").strip()}
+            qd_names = set()
+            try:
+                import openpyxl as _opx
+                _wbf = _opx.load_workbook(args.task_xlsx, data_only=False)
+                if "渠道挂账" in _wbf.sheetnames:
+                    _q = _wbf["渠道挂账"]
+                    for _r in range(4, _q.max_row + 1):
+                        _n = str(_q.cell(_r, 1).value or "").strip()
+                        if _n and _n != "合计":
+                            qd_names.add(_n)
+                _wbf.close()
+            except Exception:
+                qd_names = {str(p.get("name") or "").strip()
+                            for p in (q.get("people") or [])
+                            if str(p.get("name") or "").strip()}
             expect = 0.0
             for r in recs:
                 d10 = str(r.get("dDate") or "")[:10]
