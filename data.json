@@ -10,7 +10,7 @@
   "isToday": true,
   "lagDays": 0,
   "todayLabel": "12-27",
-  "fetchTime": "23:33",
+  "fetchTime": "23:43",
   "employees": [
    "邵乐乐",
    "杨丽华",
@@ -20,7 +20,7 @@
   "sourceFile": "李家村门店毛利明细表-华为终端.xlsx",
   "sourceRows": 709,
   "dayRows": 35,
-  "generatedAt": "2026-12-27 23:33:27",
+  "generatedAt": "2026-12-27 23:43:22",
   "dayIncomplete": false,
   "dayIncompleteMsg": ""
  },
